@@ -19,3 +19,6 @@ _tmp*/
 *.bat
 .DS_Store
 Thumbs.db
+
+# Build output of the pocket-check task (rebuilt from source on its feature branch)
+pocket-check-task/dist/

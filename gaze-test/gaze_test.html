@@ -1,0 +1,474 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Webcam Gaze Test (WebGazer)</title>
+<style>
+  :root { --bg:#0b1220; --panel:#111a2e; --line:#334155; --txt:#e2e8f0; --mut:#94a3b8; --acc:#6366f1; --ok:#22c55e; --bad:#ef4444; --warn:#f59e0b; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--txt); font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .screen { display:none; min-height:100vh; padding:32px 20px; }
+  .screen.active { display:block; }
+  .wrap { max-width:760px; margin:0 auto; }
+  h1 { font-size:1.6rem; margin:0 0 .4rem; } h2 { font-size:1.2rem; margin:1.4rem 0 .4rem; }
+  p, li { line-height:1.55; color:var(--txt); } .mut { color:var(--mut); font-size:.92rem; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:18px 20px; margin:14px 0; }
+  label { display:block; margin:10px 0 4px; font-size:.92rem; color:var(--mut); }
+  input[type=text], select, textarea, input[type=number] { width:100%; padding:9px 11px; border-radius:8px; border:1px solid var(--line); background:#0b1325; color:var(--txt); font-size:1rem; }
+  button { background:var(--acc); color:#fff; border:0; padding:11px 22px; border-radius:10px; font-size:1rem; font-weight:600; cursor:pointer; margin:8px 8px 0 0; }
+  button.sec { background:#1f2a44; border:1px solid var(--line); } button:disabled { opacity:.45; cursor:not-allowed; }
+  .row { display:flex; gap:14px; flex-wrap:wrap; } .row > div { flex:1 1 220px; }
+  table { border-collapse:collapse; width:100%; font-size:.9rem; } td, th { padding:5px 8px; border-bottom:1px solid var(--line); text-align:right; } th:first-child, td:first-child { text-align:left; }
+  .good { color:var(--ok); } .poor { color:var(--bad); } .meh { color:var(--warn); }
+  #card-ref { height:0; background:linear-gradient(135deg,#3b82f6,#8b5cf6); border-radius:10px; margin:10px 0; display:flex; align-items:center; justify-content:center; color:#fff; font-weight:600; }
+  /* full-screen stage */
+  #stage { position:fixed; inset:0; background:#000; display:none; z-index:50; cursor:default; overflow:hidden; }
+  #stage.show { display:block; } #stage.cursor { cursor:default; }
+  .dot { position:absolute; width:26px; height:26px; border-radius:50%; background:#ef4444; border:3px solid #fff; transform:translate(-50%,-50%); box-shadow:0 0 0 2px #000; }
+  .dot.pulse { animation:pulse 1s infinite; } @keyframes pulse { 50% { transform:translate(-50%,-50%) scale(1.35); } }
+  #stageMsg { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); text-align:center; font-size:1.5rem; max-width:50vw; line-height:1.5; }
+  #stageHud { position:absolute; top:10px; left:50%; transform:translateX(-50%); font-size:.9rem; color:var(--mut); }
+  /* task slice: choices pushed to far left / far right, big empty centre */
+  .choice { position:absolute; top:50%; transform:translateY(-50%); width:14vw; height:22vh; border:3px solid #334155; border-radius:22px; background:rgba(30,41,59,.55); display:flex; flex-direction:column; align-items:center; justify-content:center; }
+  .choice.L { left:5vw; } .choice.R { right:5vw; }
+  .choice .val { font-size:3.2rem; font-weight:800; } .choice .lab { color:var(--mut); }
+  #fix { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); font-size:3rem; color:#fff; }
+  .edgeSign { position:absolute; background:#f59e0b; color:#111; font-weight:800; padding:12px 18px; font-size:1.15rem; display:flex; align-items:center; gap:12px; box-shadow:0 0 0 3px #000; }
+  .edgeSign .ar { font-size:2.4rem; line-height:1; }
+  .edgeSign.left { left:0; top:50%; transform:translateY(-50%); border-radius:0 14px 14px 0; }
+  .edgeSign.right { right:0; top:50%; transform:translateY(-50%); border-radius:14px 0 0 14px; flex-direction:row-reverse; }
+  .edgeSign.up { top:0; left:50%; transform:translateX(-50%); border-radius:0 0 14px 14px; }
+  .edgeSign.down { bottom:0; left:50%; transform:translateX(-50%); border-radius:14px 14px 0 0; }
+  #vwrap { position:fixed; right:12px; bottom:12px; z-index:60; }
+  .bar { height:8px; background:#1e293b; border-radius:6px; overflow:hidden; margin:8px 0; } .bar > i { display:block; height:100%; width:0; background:var(--acc); }
+  .badge { display:inline-block; padding:2px 9px; border-radius:20px; font-size:.8rem; border:1px solid var(--line); margin-right:6px; }
+  details { margin:10px 0; } summary { cursor:pointer; color:var(--mut); }
+</style>
+</head>
+<body>
+
+<!-- 0 LOADING / BROWSER CHECK -->
+<section class="screen active" id="s-intro"><div class="wrap">
+  <h1>Webcam gaze test</h1>
+  <p class="mut">Sharp Lab &middot; internal test of WebGazer eye tracking in the browser (about 10 minutes).</p>
+  <div class="card">
+    <p><b>What this does.</b> Your webcam estimates where on the screen you are looking. We measure how accurate that is on your computer, and then you do a short slice of the choice task.</p>
+    <p><b>What is saved.</b> Gaze coordinates (x, y, time), your answers, and technical info (screen size, browser, camera model). <b>No video or images are recorded or uploaded</b> &mdash; the webcam image is processed inside your browser only.</p>
+    <p class="mut">Use Chrome or Edge on a laptop/desktop. Sit about an arm's length from the screen, face a light source (not a window behind you), and keep your head fairly still.</p>
+  </div>
+  <div class="card">
+    <div class="row">
+      <div><label>Your name or lab ID</label><input type="text" id="f-id" placeholder="e.g. adi"></div>
+      <div><label>Computer (model, e.g. "ThinkPad T14")</label><input type="text" id="f-pc"></div>
+    </div>
+    <div class="row">
+      <div><label>Webcam</label><select id="f-cam"><option>Built-in</option><option>External USB</option><option>Other</option></select></div>
+      <div><label>Glasses / contact lenses?</label><select id="f-glasses"><option>None</option><option>Glasses</option><option>Contact lenses</option></select></div>
+      <div><label>Lighting</label><select id="f-light"><option>Good, light in front of me</option><option>Dim room</option><option>Window behind me</option><option>Mixed / other</option></select></div>
+    </div>
+    <label>Notes (optional)</label><textarea id="f-notes" rows="2"></textarea>
+    <div style="margin-top:10px"><label style="display:inline"><input type="checkbox" id="f-consent"> I understand the above and agree to use my webcam for this test.</label></div>
+    <button id="b-start" disabled>Start</button>
+    <span id="intro-msg" class="mut"></span>
+  </div>
+</div></section>
+
+<!-- 1 SCREEN SCALE -->
+<section class="screen" id="s-scale"><div class="wrap">
+  <h1>Step 1 &middot; Screen size</h1>
+  <p>So that errors can be reported in degrees of visual angle we need your screen scale.</p>
+  <div class="card">
+    <p><b>a)</b> Hold a bank card (or any ID-1 card, 8.56 cm wide) against the screen and drag the slider until the bar below is exactly as wide as the card.</p>
+    <div id="card-ref">8.56 cm</div>
+    <input type="range" id="sl-card" min="150" max="700" value="320" style="width:100%">
+    <p style="margin-top:16px"><b>b)</b> Roughly how far is your eye from the screen (cm)? Measure from your face to the screen with a ruler or arm's length (about 50&ndash;70 cm).</p>
+    <input type="number" id="in-dist" value="60" min="25" max="120" style="max-width:140px"> cm
+    <p class="mut" id="scale-out"></p>
+    <button id="b-scale">Continue</button>
+  </div>
+</div></section>
+
+<!-- 2 CAMERA -->
+<section class="screen" id="s-cam"><div class="wrap">
+  <h1>Step 2 &middot; Camera check</h1>
+  <p>Click the button and allow the camera. A preview of your face appears in the <b>top-left corner</b> of the screen with a box drawn on it.</p>
+  <p><b>Move your head until your face is inside the box and the box turns green.</b> Keep your head in that position for the rest of the test. Your whole face should be visible and evenly lit.</p>
+  <div class="card">
+    <button id="b-cam">Start camera</button><span id="cam-msg" class="mut"></span>
+    <p class="mut" id="cam-info"></p>
+    <button id="b-cam-next" disabled>Continue to calibration</button>
+  </div>
+</div></section>
+
+<!-- RESULT / VALIDATION / FINISH -->
+<section class="screen" id="s-valres"><div class="wrap">
+  <h1>Validation result</h1>
+  <div id="val-out"></div>
+  <button id="b-recal" class="sec">Recalibrate</button>
+  <button id="b-valcont">Continue</button>
+</div></section>
+
+<section class="screen" id="s-pur"><div class="wrap">
+  <h1>Smooth-pursuit result</h1>
+  <div id="pur-out"></div>
+  <button id="b-pur-cont">Continue</button>
+</div></section>
+
+<section class="screen" id="s-os"><div class="wrap">
+  <h1>Looking away from the screen</h1>
+  <div id="os-out"></div>
+  <button id="b-os-cont">Continue</button>
+</div></section>
+
+<section class="screen" id="s-end"><div class="wrap">
+  <h1>All done &mdash; thank you</h1>
+  <div id="end-status" class="card"></div>
+  <div id="end-summary"></div>
+  <button id="b-dl" class="sec">Download my data (JSON)</button>
+  <p class="mut">Please send the downloaded file to Adi.</p>
+</div></section>
+
+<!-- FULL-SCREEN STAGE (calibration / validation / pursuit / off-screen / task) -->
+<div id="stage"><div id="stageHud"></div><div id="stageMsg"></div></div>
+
+<script>
+const FIREBASE_CONFIG = null; // __FIREBASE_CONFIG_LINE__  (paste your own Firebase web config here)
+</script>
+
+<script>
+// =====================================================================
+// CONFIG
+// =====================================================================
+const LOCAL = new URLSearchParams(location.search).has('local');      // developer test mode (local libs)
+const WG_VERSION = '3.5.3';
+const WG_SRC   = LOCAL ? './node_modules/webgazer/dist/webgazer.js' : 'https://cdn.jsdelivr.net/npm/webgazer@3.5.3/dist/webgazer.js';
+const MESH_URL = LOCAL ? './node_modules/@mediapipe/face_mesh' : 'https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh@0.4.1633559619';
+const FB_SCRIPTS = ['https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js',
+                    'https://www.gstatic.com/firebasejs/10.7.1/firebase-auth-compat.js',
+                    'https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js'];
+const FS_COLLECTION = 'gaze_test_sessions';     // separate from experiment_results_v4
+const CHUNK = 3000;   // raw samples per Firestore chunk document
+const CARD_CM = 8.56;
+const N_TRIALS = 24;
+const CAL_POS = [[.08,.08],[.5,.08],[.92,.08],[.08,.5],[.5,.5],[.92,.5],[.08,.92],[.5,.92],[.92,.92]];
+const VAL_POS = [[.15,.15],[.5,.15],[.85,.15],[.15,.5],[.5,.5],[.85,.5],[.15,.85],[.5,.85],[.85,.85]];
+const CAL_CLICKS = 5, VAL_MS = 2200, VAL_SKIP_MS = 700, PURSUIT_MS = 14000;
+
+// =====================================================================
+// STATE
+// =====================================================================
+const $ = id => document.getElementById(id);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const S = { t0: performance.now(), meta:{}, samples:[], events:[], val:[], pursuit:null, offscreen:null, task:[], trace:[],
+            pxPerCm:null, distCm:60, phase:'idle', tag:null, calibN:0, valAttempt:0, uploaded:false };
+function now(){ return performance.now() - S.t0; }
+function ev(name, extra){ S.events.push(Object.assign({t:+now().toFixed(1), name, fs:!!document.fullscreenElement, vw:innerWidth, vh:innerHeight}, extra||{})); }
+function show(id){ document.querySelectorAll('.screen').forEach(s=>s.classList.remove('active')); $(id).classList.add('active'); }
+function loadScript(src){ return new Promise((res,rej)=>{ const s=document.createElement('script'); s.src=src; s.onload=res; s.onerror=()=>rej(new Error('load failed: '+src)); document.head.appendChild(s); }); }
+const pct = x => (100*x).toFixed(1)+'%';
+const f1 = x => (x==null||isNaN(x))?'–':x.toFixed(1), f2 = x => (x==null||isNaN(x))?'–':x.toFixed(2);
+
+// geometry
+function pxToDeg(px){ return Math.atan((px / S.pxPerCm) / S.distCm) * 180/Math.PI; }   // small offsets at screen centre
+function median(a){ if(!a.length) return NaN; const b=[...a].sort((x,y)=>x-y), m=b.length>>1; return b.length%2?b[m]:(b[m-1]+b[m])/2; }
+function mean(a){ return a.length? a.reduce((x,y)=>x+y,0)/a.length : NaN; }
+
+// =====================================================================
+// GAZE LISTENER – every sample is stored with phase + tag
+// =====================================================================
+function onGaze(d){
+  if (S.phase==='idle' || S.phase==='setup') return;
+  S.samples.push({ t:+now().toFixed(1), x: d? +d.x.toFixed(1): null, y: d? +d.y.toFixed(1): null, ph:S.phase, tag:S.tag });
+}
+function samplesIn(ph, tag, t0, t1){ return S.samples.filter(s => s.ph===ph && (tag==null||s.tag===tag) && s.t>=t0 && s.t<=t1); }
+
+// data-quality metrics for a window of samples against a (fixed) target
+function quality(smp, tx, ty){
+  const valid = smp.filter(s=>s.x!=null);
+  const out = { n:smp.length, nValid:valid.length, nullShare: smp.length? 1-valid.length/smp.length : NaN };
+  if (valid.length < 3) return Object.assign(out,{accPx:NaN,accDeg:NaN,stdDeg:NaN,rmsDeg:NaN});
+  const mx = median(valid.map(s=>s.x)), my = median(valid.map(s=>s.y));
+  out.accPx = Math.hypot(mx-tx, my-ty); out.accDeg = pxToDeg(out.accPx);
+  out.offX = mx-tx; out.offY = my-ty;
+  const dist = valid.map(s=>Math.hypot(s.x-mx, s.y-my));
+  out.stdDeg = pxToDeg(Math.sqrt(mean(dist.map(d=>d*d))));
+  let ss=0; for(let i=1;i<valid.length;i++){ ss += (valid[i].x-valid[i-1].x)**2 + (valid[i].y-valid[i-1].y)**2; }
+  out.rmsDeg = pxToDeg(Math.sqrt(ss/(valid.length-1)));
+  return out;
+}
+function rateStats(smp){          // effective sampling rate and gap-based data loss
+  if (smp.length<5) return {fps:NaN, gapShare:NaN, medDt:NaN};
+  const dts=[]; for(let i=1;i<smp.length;i++) dts.push(smp[i].t-smp[i-1].t);
+  const med=median(dts), dur=smp[smp.length-1].t-smp[0].t;
+  const gap = dts.filter(d=>d>2.5*med).reduce((a,b)=>a+b,0);
+  return { fps: 1000*(smp.length-1)/dur, gapShare: gap/dur, medDt: med };
+}
+
+// =====================================================================
+// STAGE helpers
+// =====================================================================
+const stage = $('stage');
+function stageOpen(cursor){ try{ document.activeElement && document.activeElement.blur(); }catch(e){} stage.className='show'+(cursor?' cursor':''); stage.querySelectorAll('.dot,.choice,#fix,.edgeSign').forEach(e=>e.remove()); $('stageMsg').textContent=''; $('stageHud').textContent=''; }
+function stageClose(){ stage.className=''; stage.querySelectorAll('.dot,.choice,#fix,.edgeSign').forEach(e=>e.remove()); }
+function edgeSign(dir, text){ const ar={left:'◀',right:'▶',up:'▲',down:'▼'}[dir]; const d=document.createElement('div'); d.className='edgeSign '+dir; d.innerHTML='<span class="ar">'+ar+'</span><span>'+text+'</span>'; stage.appendChild(d); return d; }
+function msg(t){ $('stageMsg').innerHTML=t; }
+function mkDot(x,y,pulse){ const d=document.createElement('div'); d.className='dot'+(pulse?' pulse':''); d.style.left=x+'px'; d.style.top=y+'px'; stage.appendChild(d); return d; }
+function px(fx,fy){ return [fx*innerWidth, fy*innerHeight]; }
+function instr(html){ msg(html+'<br><br><span style="color:#94a3b8;font-size:1rem">Press <b>SPACE</b> to continue</span>'); return waitKey([' ']).then(()=>msg('')); }
+function waitKey(keys){ return new Promise(res=>{ const h=e=>{ if(keys.includes(e.key)){ removeEventListener('keydown',h); res(e.key);} }; addEventListener('keydown',h); }); }
+async function enterFS(){ try{ if(!document.fullscreenElement) await document.documentElement.requestFullscreen(); await sleep(400);}catch(e){ ev('fs_fail',{err:String(e)}); } }
+
+// =====================================================================
+// INTRO
+// =====================================================================
+(function intro(){
+  const chk=()=>{ $('b-start').disabled = !($('f-consent').checked && $('f-id').value.trim()); };
+  $('f-consent').onchange=chk; $('f-id').oninput=chk;
+  const secure = location.protocol==='https:' || location.hostname==='localhost' || location.hostname==='127.0.0.1';
+  const chrome = /Chrome|Edg\//.test(navigator.userAgent);
+  let m=''; if(!chrome) m+='Please use Chrome or Edge. '; if(location.protocol==='file:') ev('opened_from_file');
+  $('intro-msg').textContent = m;
+  $('b-start').onclick = async ()=>{
+    S.meta.userId = $('f-id').value.trim(); S.meta.computer=$('f-pc').value.trim(); S.meta.webcamType=$('f-cam').value;
+    S.meta.glasses=$('f-glasses').value; S.meta.lighting=$('f-light').value; S.meta.notes=$('f-notes').value;
+    S.meta.prolificPid = new URLSearchParams(location.search).get('PROLIFIC_PID');
+    $('b-start').disabled=true; $('intro-msg').textContent='Loading libraries…';
+    try {
+      await loadScript(WG_SRC);
+      if (FIREBASE_CONFIG) { try { for (const u of FB_SCRIPTS) await loadScript(u); } catch(e){ ev('firebase_load_fail',{err:String(e)}); } }
+      if (window.firebase && FIREBASE_CONFIG){ firebase.initializeApp(FIREBASE_CONFIG); }
+    } catch(e){ $('intro-msg').textContent='Could not load WebGazer: '+e.message; $('b-start').disabled=false; return; }
+    ev('intro_done'); show('s-scale'); updScale();
+  };
+})();
+
+// =====================================================================
+// SCALE
+// =====================================================================
+function updScale(){
+  const w=+$('sl-card').value; $('card-ref').style.width=w+'px'; $('card-ref').style.height=(w/1.586)+'px';
+  S.pxPerCm = w/CARD_CM; S.distCm = +$('in-dist').value || 60;
+  const wcm = innerWidth/S.pxPerCm, hcm = innerHeight/S.pxPerCm;
+  const degW = 2*Math.atan(wcm/2/S.distCm)*180/Math.PI, degH = 2*Math.atan(hcm/2/S.distCm)*180/Math.PI;
+  $('scale-out').textContent = `Your viewport is about ${wcm.toFixed(1)} × ${hcm.toFixed(1)} cm, i.e. ${degW.toFixed(0)}° × ${degH.toFixed(0)}° of visual angle.`;
+}
+$('sl-card').oninput=updScale; $('in-dist').oninput=updScale; addEventListener('resize', ()=>{ if($('s-scale').classList.contains('active')) updScale(); });
+$('b-scale').onclick=()=>{ updScale(); S.meta.pxPerCm=+S.pxPerCm.toFixed(3); S.meta.distCm=S.distCm; ev('scale',{pxPerCm:S.pxPerCm,distCm:S.distCm}); show('s-cam'); };
+
+// =====================================================================
+// CAMERA / WEBGAZER INIT
+// =====================================================================
+$('b-cam').onclick = async ()=>{
+  $('b-cam').disabled=true; $('cam-msg').textContent=' Starting…';
+  try{
+    webgazer.params.faceMeshSolutionPath = MESH_URL;
+    webgazer.params.showVideoPreview = true;
+    webgazer.saveDataAcrossSessions(false);
+    webgazer.setRegression('ridge').setTracker('TFFacemesh').applyKalmanFilter(true).setGazeListener(onGaze);
+    const _alert=window.alert; window.alert=()=>{}; try{ await webgazer.begin(); } finally { window.alert=_alert; }
+    try{ webgazer.removeMouseEventListeners(); }catch(e){}                      // we feed calibration points ourselves
+    for (let i=0;i<200 && !webgazer.isReady(); i++) await sleep(100);
+    webgazer.showVideoPreview(true).showPredictionPoints(false);
+    // camera info
+    const v=document.getElementById('webgazerVideoFeed'); const tr=v&&v.srcObject&&v.srcObject.getVideoTracks()[0];
+    if(tr){ const st=tr.getSettings(); S.meta.camera={label:tr.label, width:st.width, height:st.height, frameRate:st.frameRate}; $('cam-info').textContent=`Camera: ${tr.label} · ${st.width}×${st.height} @ ${st.frameRate||'?'} fps`; }
+    $('cam-msg').textContent=' Camera running. Move your head until your face is inside the box in the top-left preview and the box turns green, then continue.';
+    $('b-cam-next').disabled=false; ev('camera_ready', S.meta.camera||{});
+  }catch(e){ $('cam-msg').textContent=' Camera failed: '+(e.message||e); $('b-cam').disabled=false; ev('camera_fail',{err:String(e)}); }
+};
+$('b-cam-next').onclick = ()=> runCalibration();
+
+// =====================================================================
+// CALIBRATION  (9 points × 5 clicks, click on dot centre → recordScreenPosition)
+// =====================================================================
+function shuffle(a){ a=[...a]; for(let i=a.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [a[i],a[j]]=[a[j],a[i]]; } return a; }
+async function runCalibration(){
+  await enterFS(); S.calibN++; S.phase='calibration';
+  stageOpen(true); webgazer.showVideoPreview(true);
+  msg('<b>Calibration</b><br>Look at each red dot and <b>click it 5 times</b> while keeping your eyes on it.<br>Keep your head still.<br><br><span style="font-size:2.6rem;color:#fff">+</span><br>Look at the <b>+</b>, then click anywhere to begin.');
+  await new Promise(r=>stage.addEventListener('click',r,{once:true})); msg('');
+  for (const [fx,fy] of shuffle(CAL_POS)){
+    const [x,y]=px(fx,fy); const d=mkDot(x,y,false); let c=0; S.tag='cal'+S.calibN;
+    await new Promise(res=>{ d.onclick=()=>{ c++; webgazer.recordScreenPosition(x,y,'click'); d.style.opacity=1-c*0.15; if(c>=CAL_CLICKS){ d.remove(); res(); } }; });
+  }
+  ev('calibration_done',{n:S.calibN}); await runValidation();
+}
+
+// =====================================================================
+// VALIDATION  (9 fixation targets, 2.2 s each, first 0.7 s dropped)
+// =====================================================================
+async function runValidation(){
+  S.valAttempt++; S.phase='validation'; stageOpen(false); webgazer.showVideoPreview(false);
+  await instr('<b>Validation</b><br>Now just <b>look at each dot</b> until it moves. Do not click.<br>Keep your head still.'); await sleep(500);
+  const rows=[];
+  for (const [fx,fy] of shuffle(VAL_POS)){
+    const [x,y]=px(fx,fy); const d=mkDot(x,y,true); const tag=`v${S.valAttempt}_${fx}_${fy}`; S.tag=tag; const t0=now();
+    await sleep(VAL_MS); d.remove(); S.tag=null; S.phase='validation_gap'; await sleep(250); S.phase='validation';
+    const smp = samplesIn('validation', tag, t0+VAL_SKIP_MS, t0+VAL_MS);
+    const q = quality(smp, x, y); q.fx=fx; q.fy=fy; q.tx=+x.toFixed(1); q.ty=+y.toFixed(1); rows.push(q);
+  }
+  const valSamples = S.samples.filter(s=>s.ph==='validation' && s.tag && s.tag.startsWith('v'+S.valAttempt+'_'));
+  const rs = rateStats(valSamples);
+  const res = { attempt:S.valAttempt, calibN:S.calibN, rows,
+    accDegMean: mean(rows.map(r=>r.accDeg).filter(v=>!isNaN(v))), accPxMean: mean(rows.map(r=>r.accPx).filter(v=>!isNaN(v))),
+    stdDegMean: mean(rows.map(r=>r.stdDeg).filter(v=>!isNaN(v))), rmsDegMean: mean(rows.map(r=>r.rmsDeg).filter(v=>!isNaN(v))),
+    nullShare: mean(rows.map(r=>r.nullShare).filter(v=>!isNaN(v))), fps:rs.fps, gapShare:rs.gapShare, medDtMs:rs.medDt,
+    vw:innerWidth, vh:innerHeight };
+  S.val.push(res); ev('validation_done',{attempt:S.valAttempt, acc:res.accDegMean});
+  S.phase='idle'; stageClose(); $('b-valcont').disabled=false; show('s-valres'); renderValidation(res);
+}
+function cls(v,g,m){ return v<=g?'good':(v<=m?'meh':'poor'); }
+function renderValidation(r){
+  const rowsHtml = r.rows.map(q=>`<tr><td>(${Math.round(q.fx*100)}%, ${Math.round(q.fy*100)}%)</td><td>${f2(q.accDeg)}°</td><td>${f1(q.accPx)} px</td><td>${f2(q.stdDeg)}°</td><td>${f2(q.rmsDeg)}°</td><td>${isNaN(q.nullShare)?'–':pct(q.nullShare)}</td></tr>`).join('');
+  $('val-out').innerHTML = `<div class="card">
+    <p>Mean accuracy: <b class="${cls(r.accDegMean,3,6)}">${f2(r.accDegMean)}°</b> (${f1(r.accPxMean)} px) &nbsp; Precision (STD): <b>${f2(r.stdDegMean)}°</b> &nbsp; RMS-S2S: <b>${f2(r.rmsDegMean)}°</b></p>
+    <p>Effective sampling rate: <b class="${r.fps>=15?'good':(r.fps>=8?'meh':'poor')}">${f1(r.fps)} Hz</b> (median interval ${f1(r.medDtMs)} ms) &nbsp; Samples without face/gaze: <b class="${cls(r.nullShare,.1,.3)}">${isNaN(r.nullShare)?'–':pct(r.nullShare)}</b> &nbsp; Gap time: <b>${isNaN(r.gapShare)?'–':pct(r.gapShare)}</b></p>
+    <p class="mut">Rule of thumb for this test: accuracy &lt; 3° good, 3–6° usable for large areas of interest, &gt; 6° poor. Lab eye trackers are typically &lt; 1°.</p></div>
+    <details open><summary>Per-target results</summary><table><tr><th>Target (x,y)</th><th>Accuracy</th><th></th><th>STD</th><th>RMS-S2S</th><th>No data</th></tr>${rowsHtml}</table></details>`;
+}
+$('b-recal').onclick = ()=>{ show('s-cam'); runCalibration(); };
+function resultScreen(sid, bid, html, outId){ $(outId).innerHTML=html; show(sid); return new Promise(res=>{ $(bid).onclick=()=>{ $(bid).onclick=null; res(); }; }); }
+$('b-valcont').onclick = async ()=>{ $('b-valcont').disabled=true;
+  await runOffscreen(); await resultScreen('s-os','b-os-cont', offscreenHtml(), 'os-out');
+  await runTask(); await finish(); };
+function pursuitHtml(){ const p=S.pursuit; if(!p) return '<div class="card">No pursuit data.</div>';
+  const share = p.nAll? p.nValid/p.nAll : NaN;
+  return `<div class="card"><p>Mean tracking error: <b class="${cls(p.errDegLag0,3,6)}">${f2(p.errDegLag0)}°</b> (${f1(p.errPxLag0)} px)</p>
+  <p>Estimated lag of the gaze estimate behind the dot: <b>${p.bestLagMs} ms</b> &rarr; error after correcting for lag: <b>${f2(p.errDegBestLag)}°</b></p>
+  <p>Samples with a gaze estimate: <b>${isNaN(share)?'–':pct(share)}</b> &nbsp; Effective sampling rate: <b>${f1(p.fps)} Hz</b></p>
+  <p class="mut">Take your time reading this &mdash; the next part starts only when you press Continue.</p></div>`; }
+function offscreenHtml(){ const o=S.offscreen; if(!o) return '<div class="card">No data.</div>';
+  const names={center:'Centre dot (control)',left:'Off the left edge',right:'Off the right edge',up:'Above the screen',down:'Below the screen'};
+  const rows=Object.keys(names).map(k=>{ const r=o[k]; return `<tr><td>${names[k]}</td><td>${isNaN(r.nullShare)?'–':pct(r.nullShare)}</td><td>${isNaN(r.outOfBoundsShare)?'–':pct(r.outOfBoundsShare)}</td><td>${isNaN(r.inBoundsShare)?'–':pct(r.inBoundsShare)}</td></tr>`; }).join('');
+  return `<div class="card"><table><tr><th>Where you looked</th><th>No data (face/gaze lost)</th><th>Estimate outside screen</th><th>Estimate still on screen</th></tr>${rows}</table>
+  <p class="mut">For the off-screen rows, "no data" or "outside screen" means the tracker noticed you looked away. "Still on screen" means it kept placing your gaze on the screen.</p></div>`; }
+
+// =====================================================================
+// SMOOTH PURSUIT (Lissajous), error + lag estimate
+// =====================================================================
+async function runPursuit(){
+  await enterFS(); S.phase='pursuit'; S.tag='p'; stageOpen(false);
+  await instr('<b>Follow the dot</b><br>A green dot will move around the screen. Follow it with your eyes only and keep your head still.<br>It starts right after you press SPACE and lasts about 14 seconds.'); await sleep(600);
+  const d=mkDot(0,0,false); d.style.background='#22c55e'; const trace=[]; const W=innerWidth, H=innerHeight; const tStart=now();
+  await new Promise(res=>{ (function frame(){ const t=now()-tStart; if(t>PURSUIT_MS){ res(); return; }
+    const x=W*(0.5+0.38*Math.sin(2*Math.PI*0.22*t/1000)), y=H*(0.5+0.30*Math.sin(2*Math.PI*0.33*t/1000+1));
+    d.style.left=x+'px'; d.style.top=y+'px'; trace.push([+(tStart+t).toFixed(1),+x.toFixed(1),+y.toFixed(1)]); requestAnimationFrame(frame); })(); });
+  d.remove(); S.phase='idle'; S.tag=null; stageClose();
+  const smp = samplesIn('pursuit','p', tStart+1500, tStart+PURSUIT_MS).filter(s=>s.x!=null);
+  const at=(t)=>{ // dot position at time t (linear interpolation)
+    let lo=0, hi=trace.length-1; if(t<=trace[0][0]) return trace[0]; if(t>=trace[hi][0]) return trace[hi];
+    while(hi-lo>1){ const m=(lo+hi)>>1; if(trace[m][0]<=t) lo=m; else hi=m; }
+    const a=trace[lo], b=trace[hi], k=(t-a[0])/(b[0]-a[0]); return [t, a[1]+k*(b[1]-a[1]), a[2]+k*(b[2]-a[2])]; };
+  const errAt=(lagMs)=> mean(smp.map(s=>{ const p=at(s.t-lagMs); return Math.hypot(s.x-p[1], s.y-p[2]); }));
+  let best={lag:0,err:Infinity}, e0=errAt(0);
+  for(let lag=-300; lag<=1500; lag+=50){ const e=errAt(lag); if(e<best.err) best={lag,err:e}; }
+  S.pursuit = { nValid:smp.length, errPxLag0:e0, errDegLag0:pxToDeg(e0), bestLagMs:best.lag, errPxBestLag:best.err, errDegBestLag:pxToDeg(best.err),
+                fps: rateStats(samplesIn('pursuit','p',tStart,tStart+PURSUIT_MS)).fps, nAll: samplesIn('pursuit','p', tStart+1500, tStart+PURSUIT_MS).length };
+  ev('pursuit_done', S.pursuit); S.trace = trace;
+}
+
+// =====================================================================
+// OFF-SCREEN BLOCK
+// =====================================================================
+async function runOffscreen(){
+  await enterFS(); S.phase='offscreen'; stageOpen(false);
+  const dirs=[['center','the dot in the centre of the screen'],['left','left'],['right','right'],['up','up'],['down','down']];
+  const place={left:'to the <b>LEFT</b> of your screen (e.g. the wall or object beside it)',right:'to the <b>RIGHT</b> of your screen',up:'<b>ABOVE</b> your screen (e.g. the ceiling or wall above it)',down:'<b>BELOW</b> your screen (e.g. your keyboard or lap)'};
+  const out={};
+  await instr('<b>Where does the tracker go when you look away?</b><br>Five times you will be asked to look <b>at a place outside the screen</b> (left, right, above, below), plus once at a dot as a control.<br>When looking outside, <b>there will be nothing on the screen to look at</b> &mdash; just look past the yellow sign, at the real world beyond the screen edge. Turn your eyes <b>and</b> head naturally.<br>Press SPACE to begin each one, then keep looking there for about 5 seconds until the screen says OK.');
+  for (const [k] of dirs){
+    stageOpen(false);
+    if(k==='center'){ await instr('Control: look at <b>the dot in the centre of the screen</b>.'); }
+    else { edgeSign(k,'OUTSIDE THE SCREEN');
+           await instr(`Next: look <b>OUTSIDE the screen</b>, ${place[k]}.<br>The screen will be empty. Press SPACE, then keep looking out there until it says OK.`); }
+    stageOpen(false); if(k==='center') mkDot(innerWidth/2, innerHeight/2, true); else edgeSign(k,'OUTSIDE THE SCREEN');
+    S.tag=k+'_lead'; await sleep(1500); S.tag='os_'+k; const t0=now(); await sleep(3500); S.tag=null;
+    stageOpen(false); msg('OK'); await sleep(500);
+    const smp=samplesIn('offscreen','os_'+k,t0,t0+3500);
+    const nul=smp.filter(s=>s.x==null).length, val=smp.filter(s=>s.x!=null);
+    const inb=val.filter(s=>s.x>=0&&s.x<=innerWidth&&s.y>=0&&s.y<=innerHeight).length;
+    out[k]={ n:smp.length, nullShare:smp.length?nul/smp.length:NaN, outOfBoundsShare:smp.length?(val.length-inb)/smp.length:NaN, inBoundsShare:smp.length?inb/smp.length:NaN,
+             medX:median(val.map(s=>s.x)), medY:median(val.map(s=>s.y)) };
+  }
+  S.phase='idle'; stageClose(); S.offscreen=out; ev('offscreen_done');
+}
+
+// =====================================================================
+// TASK SLICE – binary choice, options at far left / far right
+// =====================================================================
+async function runTask(){
+  await enterFS(); S.phase='task'; stageOpen(false); webgazer.showVideoPreview(false);
+  msg(`<b>Choice task (short slice)</b><br>Each trial has two steps:<br><b>1.</b> A <b>+</b> appears in the centre for 1 second &mdash; look at it.<br><b>2.</b> Two options appear, one on the far left and one on the far right. <b>Now you can look wherever you like</b> &mdash; look at both options to compare them. You do <u>not</u> need to keep looking at the +.<br>Choose the <b>larger number</b> with the <b>← / →</b> keys (left or right option).<br><br><span style="color:#94a3b8;font-size:1rem">Press <b>→</b> to start</span>`);
+  await waitKey(['ArrowRight']); msg('');
+  const W=()=>innerWidth;
+  for (let i=0;i<N_TRIALS;i++){
+    stageOpen(false); const a=1+Math.floor(Math.random()*8); let diff=1+Math.floor(Math.random()*5); const b=Math.min(9,a+diff);
+    const hiSide = Math.random()<0.5?'L':'R'; const vals = hiSide==='L'? {L:b,R:a} : {L:a,R:b};
+    const fix=document.createElement('div'); fix.id='fix'; fix.textContent='+'; stage.appendChild(fix);
+    S.tag=`t${i}_fix`; await sleep(1000);
+    const mk=(side)=>{ const c=document.createElement('div'); c.className='choice '+side; c.innerHTML=`<div class="val">${vals[side]}</div>`; stage.appendChild(c); };
+    mk('L'); mk('R'); S.tag=`t${i}_choice`; const tOn=now();
+    const key = await Promise.race([ waitKey(['ArrowLeft','ArrowRight']), sleep(10000).then(()=>null) ]); const tResp=now(); S.tag=null;
+    const side = key==='ArrowLeft'?'L':(key==='ArrowRight'?'R':null);
+    const smp = samplesIn('task',`t${i}_choice`, tOn, tResp).filter(s=>s.x!=null);
+    const aoi = s => s.x < W()*0.34 ? 'L' : (s.x > W()*0.66 ? 'R' : 'C');
+    const cnt={L:0,R:0,C:0}; smp.forEach(s=>cnt[aoi(s)]++); const nS=smp.length||1;
+    const lastSide = smp.length? [...smp].reverse().map(aoi).find(a=>a!=='C')||null : null;
+    const first = smp.map(aoi).find(a=>a!=='C')||null;
+    const fixSmp = samplesIn('task',`t${i}_fix`, tOn-1000, tOn).filter(s=>s.x!=null);
+    const fixErr = fixSmp.length? pxToDeg(Math.hypot(median(fixSmp.map(s=>s.x))-W()/2, median(fixSmp.map(s=>s.y))-innerHeight/2)) : NaN;
+    S.task.push({ trial:i, vals, hiSide, choice:side, correct: side? side===hiSide : null, rt: key? +(tResp-tOn).toFixed(0): null,
+                  shareL:cnt.L/nS, shareR:cnt.R/nS, shareC:cnt.C/nS, nGaze:smp.length, firstAOI:first, lastAOI:lastSide, fixErrDeg:fixErr });
+    stageOpen(false); await sleep(400);
+  }
+  S.phase='idle'; stageClose(); ev('task_done');
+}
+
+// =====================================================================
+// FINISH – summary, upload, download
+// =====================================================================
+function buildSummary(){
+  const lastVal = S.val[S.val.length-1]||{};
+  const tk = S.task.filter(t=>t.choice);
+  const agree = tk.filter(t=>t.lastAOI).length? mean(tk.filter(t=>t.lastAOI).map(t=>t.lastAOI===t.choice?1:0)) : NaN;
+  const dShare = (()=>{ const L=tk.filter(t=>t.choice==='L').map(t=>t.shareL-t.shareR), R=tk.filter(t=>t.choice==='R').map(t=>t.shareL-t.shareR); return (L.length&&R.length)? mean(L)-mean(R) : NaN; })();
+  return { userId:S.meta.userId, prolificPid:S.meta.prolificPid, computer:S.meta.computer, webcamType:S.meta.webcamType, glasses:S.meta.glasses, lighting:S.meta.lighting,
+    camera:S.meta.camera||null, ua:navigator.userAgent, platform:navigator.platform, screen:[screen.width,screen.height], dpr:devicePixelRatio, viewport:[innerWidth,innerHeight],
+    pxPerCm:S.pxPerCm, distCm:S.distCm, nCalibrations:S.calibN, nValidations:S.val.length,
+    val_accDeg:lastVal.accDegMean, val_accPx:lastVal.accPxMean, val_stdDeg:lastVal.stdDegMean, val_rmsDeg:lastVal.rmsDegMean, val_nullShare:lastVal.nullShare, val_fps:lastVal.fps, val_gapShare:lastVal.gapShare,
+    pursuit_errDeg_lag0:S.pursuit&&S.pursuit.errDegLag0, pursuit_bestLagMs:S.pursuit&&S.pursuit.bestLagMs, pursuit_errDeg_bestLag:S.pursuit&&S.pursuit.errDegBestLag,
+    off_center_null:S.offscreen&&S.offscreen.center.nullShare, off_left_null:S.offscreen&&S.offscreen.left.nullShare, off_right_null:S.offscreen&&S.offscreen.right.nullShare, off_up_null:S.offscreen&&S.offscreen.up.nullShare, off_down_null:S.offscreen&&S.offscreen.down.nullShare,
+    off_left_oob:S.offscreen&&S.offscreen.left.outOfBoundsShare, off_right_oob:S.offscreen&&S.offscreen.right.outOfBoundsShare, off_up_oob:S.offscreen&&S.offscreen.up.outOfBoundsShare, off_down_oob:S.offscreen&&S.offscreen.down.outOfBoundsShare,
+    task_nTrials:S.task.length, task_acc:mean(tk.map(t=>t.correct?1:0)), task_meanRT:mean(tk.filter(t=>t.rt).map(t=>t.rt)), task_gazeChoiceAgreement:agree, task_gazeShareDiffByChoice:dShare,
+    task_meanFixErrDeg: mean(S.task.map(t=>t.fixErrDeg).filter(v=>!isNaN(v))),
+    webgazer:{version:WG_VERSION, regression:'ridge', tracker:'TFFacemesh', kalman:true}, createdAt:new Date().toISOString(), tzOffsetMin:new Date().getTimezoneOffset() };
+}
+function clean(o){ return JSON.parse(JSON.stringify(o, (k,v)=> (typeof v==='number' && !isFinite(v)) ? null : v)); }
+async function finish(){
+  try{ document.exitFullscreen && document.fullscreenElement && await document.exitFullscreen(); }catch(e){}
+  try{ webgazer.pause(); }catch(e){}
+  show('s-end'); const sum = clean(buildSummary());
+  const full = clean({ summary:sum, meta:S.meta, validations:S.val, pursuit:S.pursuit, pursuitTrace:S.trace, offscreen:S.offscreen, task:S.task, events:S.events, samples:S.samples });
+  window.__full = full;
+  $('end-summary').innerHTML = `<div class="card"><table>${Object.entries(sum).filter(([k,v])=>typeof v==='number').map(([k,v])=>`<tr><td>${k}</td><td>${v.toFixed? v.toFixed(3):v}</td></tr>`).join('')}</table></div>`;
+  $('b-dl').onclick = ()=>{ const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([JSON.stringify(full)],{type:'application/json'})); a.download=`gaze_test_${(S.meta.userId||'anon').replace(/\W+/g,'_')}_${Date.now()}.json`; a.click(); };
+  const st=$('end-status');
+  if(!FIREBASE_CONFIG){ st.innerHTML='<b>Your data was saved to your computer only</b> (nothing was uploaded). A file named <code>gaze_test_….json</code> should have been downloaded. If not, click the button below. <b>Please send that file to Adi.</b>'; $('b-dl').onclick(); return; }
+  st.textContent='Uploading…';
+  try{
+    if(!(window.firebase && firebase.apps.length)) throw new Error('Firebase not available');
+    const cred = await firebase.auth().signInAnonymously(); const docId = `${(S.meta.userId||'anon').replace(/\W+/g,'_')}_${Date.now()}`;
+    const fs = firebase.firestore(), ref = fs.collection(FS_COLLECTION).doc(docId);
+    const nChunks = Math.ceil(full.samples.length/CHUNK);
+    await ref.set(Object.assign({}, sum, {uid:cred.user.uid, nSamples:full.samples.length, nSampleChunks:nChunks}));
+    await ref.collection('chunks').doc('meta').set({ kind:'meta', validations:full.validations, pursuit:full.pursuit, pursuitTrace:full.pursuitTrace.flat(), offscreen:full.offscreen, task:full.task, events:full.events, metaForm:full.meta });
+    for (let i=0;i<nChunks;i++){ const part=full.samples.slice(i*CHUNK,(i+1)*CHUNK);
+      await ref.collection('chunks').doc('s'+String(i).padStart(3,'0')).set({ kind:'samples', i, t:part.map(r=>r.t), x:part.map(r=>r.x), y:part.map(r=>r.y), ph:part.map(r=>r.ph), tag:part.map(r=>r.tag) }); }
+    st.innerHTML='<span class="good">Uploaded. Thank you!</span>'; S.uploaded=true;
+  }catch(e){ st.innerHTML=`<span class="poor">Upload failed (${(e&&e.message)||e}).</span> Please use the download button and send the file to Adi.`; }
+}
+addEventListener('beforeunload', ()=>{ try{ webgazer.end(); }catch(e){} });
+</script>
+</body>
+</html>

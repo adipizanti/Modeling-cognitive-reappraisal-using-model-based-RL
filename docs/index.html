@@ -132,14 +132,7 @@
 <div id="stage"><div id="stageHud"></div><div id="stageMsg"></div></div>
 
 <script>
-const FIREBASE_CONFIG = {
-       apiKey: "AIzaSyA-6vR29oxO8ri5r1Y9yT-_MkPBWApdlmA",
-       authDomain: "reappraisal-task-17716.firebaseapp.com",
-       projectId: "reappraisal-task-17716",
-       storageBucket: "reappraisal-task-17716.firebasestorage.app",
-       messagingSenderId: "392738926978",
-       appId: "1:392738926978:web:db658ae11dcbf6ec231f9b"
-    };
+const FIREBASE_CONFIG = null;  // TODO: paste the NEW gaze-test Firebase project config here
 </script>
 
 <script>
@@ -239,12 +232,12 @@ async function enterFS(){ try{ if(!document.fullscreenElement) await document.do
   $('b-start').onclick = async ()=>{
     S.meta.userId = $('f-id').value.trim(); S.meta.computer=$('f-pc').value.trim(); S.meta.webcamType=$('f-cam').value;
     S.meta.glasses=$('f-glasses').value; S.meta.lighting=$('f-light').value; S.meta.notes=$('f-notes').value;
-    S.meta.prolificPid = new URLSearchParams(location.search).get('PROLIFIC_PID');
+    S.meta.prolificPid = null;
     $('b-start').disabled=true; $('intro-msg').textContent='Loading libraries…';
     try {
       await loadScript(WG_SRC);
       try { for (const u of FB_SCRIPTS) await loadScript(u); } catch(e){ ev('firebase_load_fail',{err:String(e)}); }
-      if (window.firebase && typeof FIREBASE_CONFIG!=='undefined'){ firebase.initializeApp(FIREBASE_CONFIG); }
+      if (window.firebase && FIREBASE_CONFIG){ firebase.initializeApp(FIREBASE_CONFIG); }
     } catch(e){ $('intro-msg').textContent='Could not load WebGazer: '+e.message; $('b-start').disabled=false; return; }
     ev('intro_done'); show('s-scale'); updScale();
   };

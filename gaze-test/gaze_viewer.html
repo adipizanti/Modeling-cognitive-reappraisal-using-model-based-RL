@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gaze Test Viewer</title>
+<style>
+  :root { --bg:#0b1220; --panel:#111a2e; --line:#334155; --txt:#e2e8f0; --mut:#94a3b8; --acc:#6366f1; --gz:#f43f5e; --L:#38bdf8; --R:#f59e0b; --C:#64748b; --ok:#22c55e; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--txt); font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  header { padding:16px 20px; border-bottom:1px solid var(--line); display:flex; gap:16px; align-items:center; flex-wrap:wrap; }
+  h1 { font-size:1.2rem; margin:0; }
+  .mut { color:var(--mut); font-size:.9rem; }
+  #drop { border:2px dashed var(--line); border-radius:12px; padding:40px; text-align:center; margin:30px auto; max-width:640px; }
+  #drop.over { border-color:var(--acc); background:#111a2e; }
+  button, select { background:#1f2a44; color:var(--txt); border:1px solid var(--line); border-radius:8px; padding:7px 12px; font-size:.92rem; cursor:pointer; }
+  button.on { background:var(--acc); border-color:var(--acc); }
+  main { padding:16px 20px; display:none; }
+  .tabs { display:flex; gap:8px; margin-bottom:14px; flex-wrap:wrap; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:14px 16px; margin-bottom:14px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(420px,1fr)); gap:12px; }
+  canvas { display:block; width:100%; background:#000; border-radius:8px; }
+  table { border-collapse:collapse; font-size:.88rem; } td,th { padding:3px 10px 3px 0; text-align:left; }
+  .kv { display:grid; grid-template-columns:repeat(auto-fill,minmax(220px,1fr)); gap:4px 18px; font-size:.9rem; }
+  .kv b { color:#fff; }
+  .legend span { display:inline-block; margin-right:14px; font-size:.85rem; } .sw { display:inline-block; width:12px; height:12px; border-radius:3px; vertical-align:-1px; margin-right:5px; }
+  .ctrl { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:10px; }
+  input[type=range] { flex:1; min-width:200px; }
+  .tcap { font-size:.85rem; margin:0 0 6px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Gaze test viewer</h1>
+  <span class="mut" id="fileinfo">Open a <code>gaze_test_….json</code> file downloaded at the end of the gaze test.</span>
+  <label style="margin-left:auto"><input type="file" id="file" accept=".json,application/json"></label>
+</header>
+
+<div id="drop"><p><b>Drop a gaze test JSON file here</b></p><p class="mut">or use the file picker above. Nothing is uploaded; the file is read in your browser only.</p></div>
+
+<main id="main">
+  <div class="card"><div class="kv" id="sum"></div></div>
+  <div class="tabs">
+    <button data-tab="trials" class="on">Trials (gaze over time)</button>
+    <button data-tab="val">Validation</button>
+    <button data-tab="replay">Replay</button>
+  </div>
+
+  <section id="tab-trials">
+    <div class="ctrl">
+      <span class="mut">Show trials</span>
+      <select id="tr-n"><option value="10">first 10</option><option value="24">all</option></select>
+      <span class="mut">Box layout</span>
+      <select id="layout"><option value="auto">auto-detect</option><option value="new">current (small boxes)</option><option value="old">earlier version (large boxes)</option></select>
+    </div>
+    <div class="legend card">
+      <span><i class="sw" style="background:var(--gz)"></i>gaze x (horizontal position)</span>
+      <span><i class="sw" style="background:rgba(56,189,248,.35)"></i>left box</span>
+      <span><i class="sw" style="background:rgba(245,158,11,.35)"></i>right box</span>
+      <span><i class="sw" style="background:#475569"></i>no gaze estimate (tick at bottom)</span>
+      <span>Grey area = fixation cross (+), white line = options appear, dashed line = key press.</span>
+    </div>
+    <div class="grid" id="trials"></div>
+  </section>
+
+  <section id="tab-val" style="display:none">
+    <div class="ctrl"><span class="mut">Validation attempt</span><select id="val-att"></select></div>
+    <div class="card"><canvas id="valcv"></canvas>
+      <p class="mut" style="margin:8px 0 0">Each ring is a validation dot. Small points are gaze samples from 0.7–2.2 s after that dot appeared, in that dot's colour. The cross is the median gaze; the line and number show the error.</p></div>
+    <div class="card"><table id="valtab"></table></div>
+  </section>
+
+  <section id="tab-replay" style="display:none">
+    <div class="ctrl">
+      <button id="rp-play">▶ Play</button>
+      <select id="rp-speed"><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select>
+      <select id="rp-jump"></select>
+      <input type="range" id="rp-seek" min="0" max="1000" value="0">
+      <span id="rp-time" class="mut"></span>
+    </div>
+    <div class="card"><canvas id="rpcv"></canvas>
+      <p class="mut" style="margin:8px 0 0" id="rp-cap">What was on the screen is redrawn from the phase and label of each sample. White dot = target on screen, red dot = gaze estimate (with a short trail of the last 0.4 s).</p></div>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+let D = null, VW = 1280, VH = 720, LAYOUT = 'new';
+const BOX = { new:{w:.14,h:.22,edge:.05}, old:{w:.24,h:.38,edge:.05} };
+const AOI_L = .34, AOI_R = .66;
+
+// ---------------- loading ----------------
+function load(text, name){
+  try { D = JSON.parse(text); } catch(e){ alert('Not a valid JSON file: '+e.message); return; }
+  if (!D.samples) { alert('This file has no "samples" – is it a gaze test file?'); return; }
+  D.samples.sort((a,b)=>a.t-b.t);
+  const v = (D.validations&&D.validations.length)? D.validations[D.validations.length-1] : null;
+  VW = (v&&v.vw) || (D.summary&&D.summary.viewport&&D.summary.viewport[0]) || 1280;
+  VH = (v&&v.vh) || (D.summary&&D.summary.viewport&&D.summary.viewport[1]) || 720;
+  $('fileinfo').textContent = name + ' · ' + D.samples.length + ' samples';
+  $('drop').style.display='none'; $('main').style.display='block';
+  renderSummary(); setLayout(); renderTrials(); setupVal(); setupReplay();
+}
+$('file').onchange = e => { const f=e.target.files[0]; if(f) f.text().then(t=>load(t,f.name)); };
+const drop=$('drop');
+['dragover','dragenter'].forEach(ev=>document.addEventListener(ev,e=>{e.preventDefault(); drop.classList.add('over');}));
+document.addEventListener('dragleave',()=>drop.classList.remove('over'));
+document.addEventListener('drop',e=>{ e.preventDefault(); drop.classList.remove('over'); const f=e.dataTransfer.files[0]; if(f) f.text().then(t=>load(t,f.name)); });
+
+// tabs
+document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('.tabs button').forEach(x=>x.classList.toggle('on',x===b));
+  ['trials','val','replay'].forEach(t=>$('tab-'+t).style.display = (b.dataset.tab===t)?'block':'none');
+  if(b.dataset.tab==='val') drawVal(); if(b.dataset.tab==='replay') drawReplay();
+});
+
+// ---------------- helpers ----------------
+const f2 = x => (x==null||isNaN(x))?'–':(+x).toFixed(2), f0 = x => (x==null||isNaN(x))?'–':Math.round(x), pct = x => (x==null||isNaN(x))?'–':(100*x).toFixed(0)+'%';
+const median = a => { if(!a.length) return NaN; const b=[...a].sort((x,y)=>x-y), m=b.length>>1; return b.length%2?b[m]:(b[m-1]+b[m])/2; };
+function fitCanvas(cv, aspect, maxW){
+  const w = Math.min(cv.parentElement.clientWidth - 32, maxW||1100), h = Math.round(w/aspect), dpr = window.devicePixelRatio||1;
+  cv.style.width=w+'px'; cv.style.height=h+'px'; cv.width=Math.round(w*dpr); cv.height=Math.round(h*dpr);
+  const g=cv.getContext('2d'); g.setTransform(dpr,0,0,dpr,0,0); return {g,w,h};
+}
+function setLayout(){
+  const sel=$('layout').value;
+  LAYOUT = sel!=='auto' ? sel : ((D.pursuit || (D.pursuitTrace&&D.pursuitTrace.length) || D.samples.some(s=>s.ph==='pursuit')) ? 'old' : 'new');
+}
+$('layout').onchange=()=>{ setLayout(); renderTrials(); drawReplay(); };
+$('tr-n').onchange=()=>renderTrials();
+
+// ---------------- summary ----------------
+function renderSummary(){
+  const s=D.summary||{};
+  const items=[['Who',s.userId],['Computer',s.computer],['Webcam',s.webcamType+(s.camera?` · ${s.camera.width}×${s.camera.height}`:'')],['Glasses',s.glasses],['Lighting',s.lighting],
+    ['Window',`${VW} × ${VH} px`],['Viewing distance',s.distCm+' cm'],['Validation accuracy',f2(s.val_accDeg)+'° ('+f0(s.val_accPx)+' px)'],
+    ['Sampling rate',f2(s.val_fps)+' Hz'],['No-estimate share (validation)',pct(s.val_nullShare)],['Fixation-cross error (task)',f2(s.task_meanFixErrDeg)+'°'],
+    ['Task accuracy',pct(s.task_acc)],['Last look = choice',pct(s.task_gazeChoiceAgreement)],['Calibrations / validations',`${s.nCalibrations} / ${s.nValidations}`]];
+  $('sum').innerHTML = items.map(([k,v])=>`<div><span class="mut">${k}</span><br><b>${v==null?'–':v}</b></div>`).join('');
+}
+
+// ---------------- trials ----------------
+function trialData(i){
+  const fx = D.samples.filter(s=>s.tag===`t${i}_fix`), ch = D.samples.filter(s=>s.tag===`t${i}_choice`);
+  const tr = (D.task||[]).find(t=>t.trial===i) || {};
+  if(!fx.length && !ch.length) return null;
+  const tOn = ch.length? ch[0].t : (fx.length? fx[fx.length-1].t : 0);       // first sample after options appeared
+  const tFix = fx.length? fx[0].t : tOn-1000;
+  const tEnd = tr.rt!=null ? tOn + tr.rt : (ch.length? ch[ch.length-1].t : tOn);
+  return { i, tr, tOn, tFix, tEnd, smp: fx.concat(ch) };
+}
+function renderTrials(){
+  const n = Math.min(+$('tr-n').value, (D.task||[]).length || 24); const host=$('trials'); host.innerHTML='';
+  for(let i=0;i<n;i++){
+    const td = trialData(i); if(!td) continue;
+    const wrap=document.createElement('div'); wrap.className='card';
+    const t=td.tr; const corr = t.correct==null?'no answer':(t.correct?'correct':'wrong');
+    wrap.innerHTML=`<p class="tcap"><b>Trial ${i}</b> · left <b>${t.vals?t.vals.L:'?'}</b> vs right <b>${t.vals?t.vals.R:'?'}</b> · chose <b>${t.choice||'–'}</b> (${corr}) · RT ${f0(t.rt)} ms · gaze on L ${pct(t.shareL)}, R ${pct(t.shareR)}, centre ${pct(t.shareC)}</p>`;
+    const cv=document.createElement('canvas'); wrap.appendChild(cv); host.appendChild(wrap); drawTrial(cv, td);
+  }
+  if(!host.children.length) host.innerHTML='<p class="mut">No trial samples in this file.</p>';
+}
+function drawTrial(cv, td){
+  const {g,w,h}=fitCanvas(cv, 2.4, 700); const padL=46, padB=18, padT=6, W=w-padL-6, H=h-padB-padT;
+  const t0 = td.tFix, t1 = Math.max(td.tEnd, td.tOn+500) + 150, X = t => padL + (t-t0)/(t1-t0)*W, Y = fx => padT + (1-fx)*H;   // y = horizontal screen position (top = right edge)
+  const b=BOX[LAYOUT];
+  g.fillStyle='#0b0f1a'; g.fillRect(0,0,w,h);
+  // box zones (left box near bottom, right box near top)
+  g.fillStyle='rgba(56,189,248,.22)'; g.fillRect(padL, Y(b.edge+b.w), W, Y(b.edge)-Y(b.edge+b.w));
+  g.fillStyle='rgba(245,158,11,.22)'; g.fillRect(padL, Y(1-b.edge), W, Y(1-b.edge-b.w)-Y(1-b.edge));
+  // AOI borders + centre
+  g.strokeStyle='#334155'; g.setLineDash([2,3]); [AOI_L,AOI_R].forEach(v=>{ g.beginPath(); g.moveTo(padL,Y(v)); g.lineTo(padL+W,Y(v)); g.stroke(); }); g.setLineDash([]);
+  g.strokeStyle='#475569'; g.beginPath(); g.moveTo(padL,Y(.5)); g.lineTo(padL+W,Y(.5)); g.stroke();
+  // fixation period
+  g.fillStyle='rgba(148,163,184,.12)'; g.fillRect(X(td.tFix), padT, X(td.tOn)-X(td.tFix), H);
+  g.strokeStyle='#fff'; g.beginPath(); g.moveTo(X(td.tOn),padT); g.lineTo(X(td.tOn),padT+H); g.stroke();
+  g.strokeStyle='#e2e8f0'; g.setLineDash([5,4]); g.beginPath(); g.moveTo(X(td.tEnd),padT); g.lineTo(X(td.tEnd),padT+H); g.stroke(); g.setLineDash([]);
+  // gaze
+  const v = td.smp.filter(s=>s.x!=null);
+  g.strokeStyle='rgba(244,63,94,.55)'; g.lineWidth=1.5; g.beginPath();
+  v.forEach((s,k)=>{ const px=X(s.t), py=Y(Math.max(-.05,Math.min(1.05,s.x/VW))); k?g.lineTo(px,py):g.moveTo(px,py); }); g.stroke(); g.lineWidth=1;
+  g.fillStyle='#f43f5e'; v.forEach(s=>{ g.beginPath(); g.arc(X(s.t), Y(Math.max(-.05,Math.min(1.05,s.x/VW))), 2.4, 0, 7); g.fill(); });
+  g.fillStyle='#64748b'; td.smp.filter(s=>s.x==null).forEach(s=>g.fillRect(X(s.t)-1, padT+H-6, 2, 6));
+  // axes labels
+  g.fillStyle='#94a3b8'; g.font='11px system-ui'; g.textAlign='right';
+  g.fillText('right',padL-4,Y(1-b.edge-b.w/2)+4); g.fillText('centre',padL-4,Y(.5)+4); g.fillText('left',padL-4,Y(b.edge+b.w/2)+4);
+  g.textAlign='center';
+  for(let s=-1; s<=Math.ceil((t1-td.tOn)/1000); s++){ const tt=td.tOn+s*1000; if(tt<t0||tt>t1) continue; g.fillText((s>0?'+':'')+s+' s', X(tt), h-4); }
+}
+
+// ---------------- validation ----------------
+function setupVal(){
+  const sel=$('val-att'); sel.innerHTML='';
+  (D.validations||[]).forEach(v=>{ const o=document.createElement('option'); o.value=v.attempt; o.textContent=`Attempt ${v.attempt} · mean ${f2(v.accDegMean)}°`; sel.appendChild(o); });
+  if(sel.options.length) sel.value = sel.options[sel.options.length-1].value;
+  sel.onchange=drawVal;
+}
+const PAL=['#f43f5e','#22c55e','#38bdf8','#f59e0b','#a78bfa','#14b8a6','#fb7185','#eab308','#60a5fa'];
+function drawVal(){
+  const att = +$('val-att').value; const v=(D.validations||[]).find(x=>x.attempt===att); if(!v) return;
+  const vw=v.vw||VW, vh=v.vh||VH; const {g,w,h}=fitCanvas($('valcv'), vw/vh); const sx=w/vw, sy=h/vh;
+  g.fillStyle='#000'; g.fillRect(0,0,w,h);
+  const rows=[...v.rows].sort((a,b)=>a.fy-b.fy||a.fx-b.fx);
+  rows.forEach((r,k)=>{
+    const tag=`v${att}_${r.fx}_${r.fy}`; const all=D.samples.filter(s=>s.tag===tag);
+    const start = all.length? all[0].t : 0; const win = all.filter(s=>s.x!=null && s.t>=start+700);
+    const col=PAL[k%PAL.length]; const tx=r.tx*sx, ty=r.ty*sy;
+    g.fillStyle=col; g.globalAlpha=.6; win.forEach(s=>{ g.beginPath(); g.arc(s.x*sx, s.y*sy, 2.2, 0, 7); g.fill(); }); g.globalAlpha=1;
+    g.strokeStyle=col; g.lineWidth=2; g.beginPath(); g.arc(tx,ty,9,0,7); g.stroke(); g.lineWidth=1;
+    if(r.offX!=null){ const mx=(r.tx+r.offX)*sx, my=(r.ty+r.offY)*sy;
+      g.strokeStyle=col; g.setLineDash([4,3]); g.beginPath(); g.moveTo(tx,ty); g.lineTo(mx,my); g.stroke(); g.setLineDash([]);
+      g.lineWidth=2.5; g.beginPath(); g.moveTo(mx-7,my); g.lineTo(mx+7,my); g.moveTo(mx,my-7); g.lineTo(mx,my+7); g.stroke(); g.lineWidth=1; }
+    g.fillStyle='#fff'; g.font='12px system-ui'; g.textAlign='center'; g.fillText(f2(r.accDeg)+'°', tx, ty+24);
+  });
+  $('valtab').innerHTML = '<tr><th>Dot (x, y)</th><th>Error</th><th>Error (px)</th><th>Direction (px)</th><th>Spread</th><th>No estimate</th></tr>' +
+    rows.map(r=>`<tr><td>${Math.round(r.fx*100)}%, ${Math.round(r.fy*100)}%</td><td>${f2(r.accDeg)}°</td><td>${f0(r.accPx)}</td><td>${r.offX==null?'–':`${r.offX>0?'→':'←'} ${f0(Math.abs(r.offX))}, ${r.offY>0?'↓':'↑'} ${f0(Math.abs(r.offY))}`}</td><td>${f2(r.stdDeg)}°</td><td>${pct(r.nullShare)}</td></tr>`).join('');
+}
+
+// ---------------- replay ----------------
+let RP = { t:0, tMin:0, tMax:1, playing:false, last:null };
+function setupReplay(){
+  const S=D.samples; RP.tMin=S.length?S[0].t:0; RP.tMax=S.length?S[S.length-1].t:1; RP.t=RP.tMin;
+  const jump=$('rp-jump'); jump.innerHTML='<option value="">Jump to…</option>';
+  const firstOf = pred => { const s=S.find(pred); return s? s.t : null; };
+  const add=(label,t)=>{ if(t==null) return; const o=document.createElement('option'); o.value=t; o.textContent=label; jump.appendChild(o); };
+  add('Calibration', firstOf(s=>s.ph==='calibration'));
+  (D.validations||[]).forEach(v=>add('Validation '+v.attempt, firstOf(s=>s.tag&&s.tag.startsWith(`v${v.attempt}_`))));
+  add('Moving dot', firstOf(s=>s.ph==='pursuit'));
+  add('Off-screen block', firstOf(s=>s.ph==='offscreen'));
+  (D.task||[]).forEach(t=>add('Trial '+t.trial, firstOf(s=>s.tag===`t${t.trial}_fix`)));
+  jump.onchange=()=>{ if(jump.value!==''){ RP.t=+jump.value; drawReplay(); } jump.value=''; };
+  $('rp-seek').oninput=e=>{ RP.t=RP.tMin+(RP.tMax-RP.tMin)*(+e.target.value/1000); drawReplay(); };
+  $('rp-play').onclick=()=>{ RP.playing=!RP.playing; $('rp-play').textContent=RP.playing?'❚❚ Pause':'▶ Play'; RP.last=null; if(RP.playing) requestAnimationFrame(tick); };
+}
+function tick(ts){
+  if(!RP.playing) return;
+  if(RP.last!=null) RP.t += (ts-RP.last) * (+$('rp-speed').value);
+  RP.last=ts; if(RP.t>=RP.tMax){ RP.t=RP.tMax; RP.playing=false; $('rp-play').textContent='▶ Play'; }
+  drawReplay(); if(RP.playing) requestAnimationFrame(tick);
+}
+function idxAt(t){ const S=D.samples; let lo=0, hi=S.length-1; if(!S.length) return -1; if(t<S[0].t) return -1;
+  while(hi-lo>1){ const m=(lo+hi)>>1; if(S[m].t<=t) lo=m; else hi=m; } return S[hi].t<=t?hi:lo; }
+function dotPursuitAt(t){ const tr=D.pursuitTrace; if(!tr||!tr.length) return null;
+  const P = Array.isArray(tr[0]) ? tr : (()=>{ const a=[]; for(let i=0;i+2<tr.length;i+=3) a.push([tr[i],tr[i+1],tr[i+2]]); return a; })();
+  let best=P[0]; for(const p of P){ if(p[0]<=t) best=p; else break; } return best; }
+function drawReplay(){
+  if(!D) return; const cv=$('rpcv'); const {g,w,h}=fitCanvas(cv, VW/VH); const sx=w/VW, sy=h/VH;
+  const k=idxAt(RP.t); const cur = k>=0? D.samples[k] : null; const ph=cur?cur.ph:'', tag=cur?cur.tag:null;
+  g.fillStyle='#000'; g.fillRect(0,0,w,h);
+  // stimulus
+  g.textAlign='center'; g.textBaseline='middle';
+  const ring=(x,y,c)=>{ g.fillStyle=c; g.strokeStyle='#fff'; g.lineWidth=2; g.beginPath(); g.arc(x*sx,y*sy,11,0,7); g.fill(); g.stroke(); g.lineWidth=1; };
+  let label = ph || '–';
+  if(tag && /^v\d+_/.test(tag)){ const [,fx,fy]=tag.split('_').map(Number); ring(fx*VW, fy*VH, '#e2e8f0'); label='Validation dot '+tag; }
+  else if(tag && /^t\d+_fix$/.test(tag)){ g.fillStyle='#fff'; g.font=`${Math.round(40*sx)}px system-ui`; g.fillText('+', w/2, h/2); label='Trial '+tag.slice(1,-4)+' · fixation cross'; }
+  else if(tag && /^t\d+_choice$/.test(tag)){ const i=+tag.slice(1,-7); const tr=(D.task||[]).find(t=>t.trial===i)||{}; const b=BOX[LAYOUT];
+    [['L',b.edge],['R',1-b.edge-b.w]].forEach(([side,x0])=>{ const bx=x0*w, by=(0.5-b.h/2)*h, bw=b.w*w, bh=b.h*h;
+      g.fillStyle='rgba(30,41,59,.7)'; g.strokeStyle= tr.choice===side? '#22c55e' : '#334155'; g.lineWidth=3; g.beginPath(); g.roundRect? g.roundRect(bx,by,bw,bh,14) : g.rect(bx,by,bw,bh); g.fill(); g.stroke(); g.lineWidth=1;
+      g.fillStyle='#fff'; g.font=`bold ${Math.round(44*sx)}px system-ui`; g.fillText(tr.vals?tr.vals[side]:'?', bx+bw/2, by+bh/2); });
+    label=`Trial ${i} · options on screen · chose ${tr.choice||'–'} (green border)`; }
+  else if(tag && /^cal/.test(tag)){ label='Calibration (dot positions not stored; clicks only)'; }
+  else if(tag && /^(os_|.*_lead$)/.test(tag)){ const dir = tag.replace(/^os_/,'').replace(/_lead$/,'');
+    if(dir==='center') ring(VW/2, VH/2, '#e2e8f0');
+    else { g.fillStyle='#f59e0b'; const ar={left:'◀',right:'▶',up:'▲',down:'▼'}[dir]; g.font=`bold ${Math.round(18*sx+6)}px system-ui`;
+      const pos={left:[60,h/2],right:[w-60,h/2],up:[w/2,22],down:[w/2,h-22]}[dir]; if(pos) g.fillText(ar+' OUTSIDE THE SCREEN', pos[0]+(dir==='left'?90:dir==='right'?-90:0), pos[1]); }
+    label = (tag.endsWith('_lead')?'Settling · ':'Measured · ')+'look '+dir; }
+  else if(ph==='pursuit'){ const p=dotPursuitAt(RP.t); if(p) ring(p[1], p[2], '#22c55e'); label='Moving dot'; }
+  // AOI guides during trials
+  if(ph==='task'){ g.strokeStyle='#1e293b'; g.setLineDash([3,4]); [AOI_L,AOI_R].forEach(v=>{ g.beginPath(); g.moveTo(v*w,0); g.lineTo(v*w,h); g.stroke(); }); g.setLineDash([]); }
+  // gaze trail (last ~400 ms)
+  if(k>=0){ const S=D.samples; const trail=[]; for(let j=k; j>=0 && S[j].t>RP.t-400; j--) if(S[j].x!=null) trail.unshift(S[j]);
+    trail.forEach((s,j)=>{ g.globalAlpha=0.15+0.85*(j+1)/trail.length; g.fillStyle='#f43f5e'; g.beginPath(); g.arc(s.x*sx, s.y*sy, j===trail.length-1?9:4, 0, 7); g.fill(); }); g.globalAlpha=1;
+    if(cur && cur.x==null){ g.fillStyle='#94a3b8'; g.font='14px system-ui'; g.fillText('no gaze estimate', w/2, h-24); }
+    const last=trail[trail.length-1]; if(last && (last.x<0||last.x>VW||last.y<0||last.y>VH)){ g.fillStyle='#f43f5e'; g.font='13px system-ui'; g.fillText('estimate off-screen ('+Math.round(last.x)+', '+Math.round(last.y)+')', w/2, 18); } }
+  $('rp-time').textContent = ((RP.t-RP.tMin)/1000).toFixed(1)+' s · '+label;
+  $('rp-seek').value = Math.round(1000*(RP.t-RP.tMin)/Math.max(1,RP.tMax-RP.tMin));
+}
+addEventListener('resize', ()=>{ if(!D) return; renderTrials(); drawVal(); drawReplay(); });
+</script>
+</body>
+</html>
