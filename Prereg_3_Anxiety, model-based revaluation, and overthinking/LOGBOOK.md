@@ -630,9 +630,87 @@ The supplementary stats above (group tests + partial correlations) were computed
 3. Per-subject fitted parameters (a, v, E, n_base, C) still not saved as CSVs anywhere — export on next refit run.
 4. V3's printed ρ=+0.196: provenance now documented, but a one-shot refit with the documented spec (10 ms floor, n=158) would make it fully regenerable.
 
-### 2026-10-24 (Cowork) — NAS made source of truth; GitHub repo reorganized for light sharing
-- **Context:** Project moved from a local-only folder to the lab Synology NAS (`SynologyDrive`); goal was access from other machines/phone and less load on the PC.
-- **Actions:** Compared NAS vs local copies (NAS was a superset; shared files identical); copied the 3 local-only items to the NAS (`Claude outputs`, thesis proposal draft docx, `academic-writing.md`). In the GitHub repo (`Analyses documentation`): added root `.gitignore`, `README.md`, `tools/update_study.py` (allow-listed NAS→repo sync with safety checks; strips notebook outputs), committed pocket-check task v5 groundwork. Created the `update-study` skill. Synced V4 notebooks, LOGBOOK, CONTEXT briefing and FOLDER_MAP into `Prereg_3_...` on `main`.
-- **Decisions:** NAS = source of truth. GitHub = light files only (no `.pkl`, logs, `cbm_output*`, `PRIVATE_*`). Prereg folder names unchanged (may be cited externally). Pocket-check stays in the same repo as the next study (task v5). No git history rewrite. Git clone stays outside the synced folder.
-- **Files changed:** NAS: `FOLDER_MAP.md` (pointer section), `LOGBOOK.md` (this entry). Repo: see commits `Add root .gitignore, README and NAS sync tooling`, `WIP: pocket-check task v5 groundwork`, `Sync from NAS`.
-- **Next steps / open questions:** Push from the PC (Cowork has no GitHub credentials). Turn on on-demand files in Synology Drive Client to free PC disk. Archive the old local project folder once confident. Decide later whether to slim `prereg_2_dev_iterations` and the large Prereg_2 notebooks.
+### 2026-11-26 → 11-27 (Cowork) — Task v4.2.1 approved and live-ready; folder reorganised for the v4.2 study; rename and Synology move planned
+
+**Context.** New task version v4.2 (built in another chat, webcam eye tracking) added to the folder, tested by Adi, revised to v4.2.1, connected to Prolific and Firebase. The folder was then reorganised so the top level holds only what the v4.2 study needs.
+
+**Actions.**
+- Task: `task_v4.2/` (modular source). v4.2.1 changes after Adi's test run: calibration split into red-dot instructions → only red dots → blue-dot instructions → only blue dots; red dots = gaze_test `CAL_POS` (9 at 8/50/92 %, 5 clicks, random), blue dots = gaze_test `VAL_POS` (9 at 15/50/85 %, 2.2 s, random); face-check video bug fixed (WebGazer); "next part" bonus line; "+" in quotes; one "New values added" screen; intro screens before Queries 2 and 3; debrief typo fixed (approved tick box kept; a tick now sets `Exclude_From_Analysis`). Review page: "POC v2: every screen type" artifact.
+- Builds: `task_v4.2/build/index.html` (test, DRY_RUN on) and `task_v4.2/build/live/index.html` (live: Firestore `experiment_results_v4_2`; Prolific completion `C1GCESG6`, paid screen-out `C1G1H9GX`). Real save + redirect tests passed on localhost (TEST_* records to delete).
+- Firebase: rules now allow only `experiment_results_v4_2` (uid == docId). Prolific: "Screened out" path added.
+- Data extraction (`Sharp Lab/emotion regulation project/Data_files`): old scripts → `past_versions/`; new `export_data_v4_2.py`.
+- Notebooks at top level set to `DATASET_TAG = 'v4_2'` (DATA_FILE `experiment_results_v4_2_export.csv`); v4.1 copies kept in `v4.1/`.
+- Reorganisation: `v4/` → `v4.1/` plus all v4.1 scripts and output folders (cbm/recovery outputs, rt_analysis, ddm, Talk and poster, poster_figures_final, _backups, _tmp_slides); new `preregistrations/` (`v3_prereg_2026-02-03/`, `v4_prereg3_PREREGISTRATION.md`, `v4_prereg3_testdrives/`); `Adi Pizanti - Statistic analyses for the study` → `archive/statistic_analyses_v3/` (folder removed); `task_v4.2.zip` deleted; `rl-analysis-guardrails/UPDATE_NEEDED_for_v4_2.md` added.
+
+**Decisions.** Pay mic/camera screen-outs per approved ethics form (Parts F/G), consent unchanged. Keep the approved debrief tick box. Top folder to be renamed `Adi Pizanti - modeling data with RL` → `Adi Pizanti - Overthinking study` by Adi in File Explorer (Windows refused the rename from Cowork). **Deferred to another day**, together with moving the project to Synology (test working directly from SynologyDrive). Until then the folder keeps its old name. Focus now: a complete, ready-to-deploy Prolific pilot.
+
+**Current structure.** (The "Project structure" diagram at the top of this file describes v4_1 and is now historical. Folder name shown is the planned one.)
+```
+Adi Pizanti - Overthinking study/   (currently still "Adi Pizanti - modeling data with RL")
+├── task_v4.2/                  # v4.2 task source; build/ (test) and build/live/ (live single file)
+├── Merged_V4_Analysis.ipynb    # set to v4_2
+├── Modelling_AllChoices_V4.ipynb  # set to v4_2
+├── gaze_test/                  # webcam eye-tracking POC (calibration/validation positions copied into v4.2)
+├── rl-analysis-guardrails/     # analysis checklist skill (+ UPDATE_NEEDED_for_v4_2.md)
+├── preregistrations/           # v3 prereg bundle, v4 prereg 3 + its test drives
+├── v4.1/                       # everything from the v4_1 sample (data, notebooks, figures, fits, talk/poster)
+├── archive/                    # statistic_analyses_v3/
+├── V3_archive/, papers and resources/, Claude outputs/
+└── LOGBOOK.md, CONTEXT_repo_briefing.md, thesis draft
+```
+
+**Files changed.** Many moved (above); edited: the two notebooks (DATASET_TAG/DATA_FILE), `task_v4.2/` source + README; new: `task_v4.2/build/`, `rl-analysis-guardrails/UPDATE_NEEDED_for_v4_2.md`, `Data_files/export_data_v4_2.py`.
+
+**Next steps / open questions.**
+1. (Deferred) Rename the folder, then sync it to Synology (the other PC used `C:\Users\user\SynologyDrive\adipizanti\`); then update the update-study skill's NAS path and dry-run `tools/update_study.py` (it looks for the old name and a Prereg_3 folder).
+2. Delete TEST_* records in Firestore; copy `build/live/index.html` over the v4.1 index.html in `emotion regulation project/task files/public` when ready to launch.
+3. Work through `UPDATE_NEEDED_for_v4_2.md` (exclusions incl. `Exclude_From_Analysis`, Query 3 EVs, new RT definitions) on the first pilot export.
+4. Old absolute paths in four archived v4.1 scripts and in the structure diagram above are stale (they already pointed to deleted session folders); fix only if a script is re-run.
+
+**Addendum (27 Nov, later) — pilot readiness.** Live/test builds rebuilt: "Loading the study…" screen while signing in to Firebase, and a Try again / Reload screen after 15 s without a connection (`Connect_Attempts`, event `connect_error`); Prolific `STUDY_ID` / `SESSION_ID` from the study link saved as `study_id` / `session_id`. Both notebooks' cell 1 now also drop `Exclude_From_Analysis` (debrief tick box), `dev_switches_allowed` runs and `TEST*` Prolific IDs. Pilot length confirmed by Adi at about 25 min (the 32.5 min test included note-taking). Next: Prolific preview run (delete its record afterwards), deploy `build/live/index.html` to `task files/public` with `firebase deploy --only hosting`.
+
+**Deployed (27 Nov).** v4.1 `task files/public/index.html` backed up as `task files/index_v4_1_backup.html`; v4.2 live build (build id a3b607726dbe) copied in and deployed by Adi (`firebase deploy`, active project Reappraisal_Adi = reappraisal-task-17716). Verified at https://reappraisal-task-17716.web.app: LIVE v4.2 build, saves to `experiment_results_v4_2`, test switches ignored. Rollback: copy the backup back into `public/index.html` and deploy again. Next: Prolific preview run, then delete preview/TEST records in Firestore.
+
+**Pipeline check (27 Nov).** Prolific preview run (Adi, 14.4 min, COMPLETED) exported with `Data_files/export_data_v4_2.py`: 1 record, 1,352 columns, docId = auth uid, `prolific_id`/`study_id`/`session_id` present, all 27 blocks, calibration retry path worked (14.6° → 2.1°), 3 × 12 queries with gaze and confidence, Query 3 timeout handled. Notebook cell 1 runs on the v4.2 export (preview excluded on KCA 0.25, as expected for a quick run); later cells await real pilot data. Same-browser reruns reuse the anonymous uid and overwrite the earlier record (an earlier glasses screen-out run was replaced). **Decision (Adi): keep as is** — Prolific prevents a second entry. Delete the preview record before publishing.
+
+**Extraction-script provenance (27 Nov).** Confirmed that `Data_files/past_versions/export_data.py` produced `v4.1/experiment_results_v4_1_export.csv`: it reads `experiment_results_v4_1`, writes that exact filename, was last edited 2026-05-25 (CSV dated 05-26), and the CSV's leading columns (`status, prolific_id, total_time_minutes, firestore_uid`) match only this script's column ordering (`pull_data.py` leads with `subject_id`; `export_data_tidy.py` with `firebase_uid` + block prefixes). `export_data_v4_2.py` is an identical copy with v4.2 names; the preview export confirmed the same layout.
+
+**Session close (27 Nov).** State: v4.2.1 deployed and live at https://reappraisal-task-17716.web.app; Prolific link and settings set by Adi; pipeline task → Firestore → export → notebook cell 1 verified. Before publishing: delete the preview record (`prolific_id` 678dfd05…) in `experiment_results_v4_2`. After the first pilot data: export, copy CSV to the study folder top, then work through `rl-analysis-guardrails/UPDATE_NEEDED_for_v4_2.md` (exclusions, Query 3 EVs, RT definitions, Query 3 time cap from pilot RTs). Deferred: folder rename to `Adi Pizanti - Overthinking study`, Synology sync / working from Synology, update-study skill path + dry run of `tools/update_study.py`.
+
+### 2026-12-01 → 12-02 (Cowork) — Notebooks adapted to v4.2; first participant analysed; mouse-speed confound checked; v4.2 queries to move to keys
+
+**Context.** First real pilot participant in (6aecbc08…, 30 Nov). Adi asked whether the extraction and notebooks handle v4.2, then for single-participant analyses. Paul raised a mouse-speed confound for v3/v4.1 (queries answered by mouse, motor baseline from arrow keys).
+
+**Actions.**
+- Extraction: confirmed `Data_files/export_data_v4_2.py` exports all v4.2 fields (flat top-level record → ~1,350–1,700 columns: confidence, gaze summaries + raw traces, ET_*, mouse, Event_Log).
+- Notebooks (both top-level, edited in place; backup `archive/notebook_backups_2026-12-01/`; v4.1 originals in `v4.1/`): `QUERIES=[1,2,3]` (EV_MAP Q3 = Q2 EVs), `RT_QUERIES=[1,2]`, `ZIGZAG_QUERIES=[1,2]`, `gaze_usable` (ET_Exclude → gaze only), per-trial confidence/gaze/"+" columns, `gaze_trace()`, motor-baseline switch (`MOTOR_BASELINE` keyboard / plus_click) + comparison cell after H3, three trial outcomes (correct / wrong / non_decision; Q3 time-out = non_decision, no RT, out of accuracy and mb_score), `outcome_counts`. Regression: v4.1 export reproduces 159/277 and H1–H3 exactly.
+- Checked in code: query `_RT` = options painted → choice click (excludes the "+" wait); `_Fix_RT` = "+" shown → clicked; Q3 cap runs from option onset; a time-out moves on and nothing stops all-time-outs. v4.1 queries were ALSO mouse clicks (`task files/index_v4_1_backup.html`), arrows only in learning blocks (corrected an earlier wrong note).
+- First participant (`Claude outputs/single_participant_v4_2/`): revaluation 0.37 (Feather never revalued; ratings unchanged), zig-zag exactly 2.0 → excluded; confidence stuck at 50 in Q2/Q3 (92%, slider accepts a click on the dot at start → task issue); ET error 2.1° → 3.9° → 5.3° across the session; chose the longer-looked-at option in 35/36 trials (whole-trial gaze time, nothing dropped — Adi), gaze time unrelated to EV diff; questionnaires look careless (PSWQ all 5s, MASQ-AA 9/10 at 1, ~1.7 s/item).
+- Mouse data: `Claude outputs/mouse_v4_2/extract_mouse_v42.py` → per-trial movement metrics + raw samples (v4.1 saved none). Browsers can't record pointer settings or mouse vs trackpad.
+- Mouse confound on v4.1 (`Claude outputs/mouse_confound_v4_1/`): stay vs switch trials (cursor already on the answer vs crossing the screen): worry slows stay trials too (ρ=+.21, p=.007, planners), worry × switch −24 ms [−185, +137], p=.77; worry effect ≈200 ms/SD vs ~390 ms switch cost; survives partialling other mouse clicks + keyboard speed in planners (ρ=+.21) but not in all 277 (+.09). Paul's jitter test (per-person random shift, 10,000 runs): H2 significant in 98.1% at ±0.5 s, 73.9% at ±1 s, 48.2% at exactly ±1 s. Worry × keyboard motor speed ρ=−.08. Conference values for reference (CPC26 poster): worry × deliberation ρ=+.23, H2 ρ=+.24, H1 ρ=+.16 (planners n=159).
+- Proposal doc (Claude Docs, 2 tabs: Proposal, Evidence from v4.1): https://claude.ai/artifact/KFmUyp32PnpMV5aRahi2FF
+- Design page renamed "Task v4.2.1 (live): every screen type" (same URL https://claude.ai/artifact/ET8h6xVdaG5pD3WwxJ1ZtU): earlier v4.2 versions and change tags hidden, live-build note added (build a3b607726dbe; page and build were published in the same minute on 27 Nov and public/index.html = build/live/index.html by md5). Screens were not re-captured.
+
+**Decisions.**
+- Adi: Q3 counts toward mb_score; ET_Exclude → gaze analyses only; keep exclusion rules; Q3 time-out = non-decision (not wrong, no RT); test both motor baselines; gaze time over the whole trial.
+- Paul (2 Dec): v4.2 moves to KEYS for every phase, queries included; eye tracking is the hesitation/confidence measure. Open details listed in the proposal doc (keys, "+" step, confidence by keys, new Q3 cap, ethics coverage, pause collection?).
+
+**Next.** Build the keys version (+ confidence-slider fix) and redeploy; repeat stay/switch + jitter tests on the v3 pilot; limitation paragraph for v4.1; careless-responding flag; remaining items in `rl-analysis-guardrails/UPDATE_NEEDED_for_v4_2.md`.
+
+### 2026-12-02 → 12-03 (Cowork, cont.) — Meeting decisions: all-mouse navigation, device screen, paid screen-outs, Query 3 dropped (planned v4.3; task NOT changed yet)
+
+**Context.** After the mouse-speed discussion, Paul reversed the "keys" decision: keep the mouse and move the navigation phases (structure + value learning) to mouse clicks too. Plan worked out on the screens page (https://claude.ai/artifact/ET8h6xVdaG5pD3WwxJ1ZtU, proposal box at the top, mock-ups drawn, not captured).
+
+**Decisions (Paul + Adi).**
+- Navigation by mouse: click zones = left/right thirds of the screen (= the gaze AOIs), middle third (current letter) not clickable; direction marks at 15% / 85%. On-screen words speak of moving: "GO LEFT", "YOUR CHOICE: GO LEFT OR GO RIGHT", LEFT/RIGHT under the arrows.
+- A "+" starts each trial (before the first move only; Paul: first move is enough to estimate the motor bias). "+" limit 5 s (hint at 2.5 s); 5 s per move from when the zones appear; a miss = strike; 5 strikes = end.
+- Device screen next to the glasses question: "I use:" Mouse / Trackpad (with pictures); trackpad = screened out. Prolific can't screen by mouse type (ask + screen only).
+- Paid screen-outs at minimum payment (Prolific code C1G1H9GX): trackpad, glasses, Game Over (5 strikes). Checked the approved ethics form: it doesn't mention glasses; it lists 5 timeouts / mic fail ×2 / camera fail ×2 as exclusions paid for time — the live task currently sends Game Over and glasses to "return the study" unpaid (mismatch to fix).
+- Wording: intro "Use your mouse to move on the map…"; map quiz / Map Memory "If you go LEFT…"; consent "use your mouse to navigate" (Adi: OK to change; Paul: no need to send ethics files to Moshe; no new preregistration needed).
+- Query 3 (time-capped) dropped, with its intro and the eye-tracking check before it.
+- Not doing: scroll check, click-the-target calibration block, confidence-slider change.
+- Earlier the same day (now superseded): "keys for every phase" (Paul, 2 Dec). The next-steps doc (https://claude.ai/artifact/KFmUyp32PnpMV5aRahi2FF) still describes the keys plan — needs updating.
+
+**Other.** v4.1 mouse checks summarised for the conversation (stay trials: worry ρ=+.21, p=.007; switch ρ=+.25; worry × switch −24 ms, p=.77; high/low worry split n.s. per trial type, p=.039 overall). GitHub sync skipped (repo clone not in the connected folders; update-study skill's SynologyDrive path not on this PC).
+
+**Next.** Build v4.3 in `task_v4.2/src` (nav.js click zones + "+", prepare.js device screen, paid screen-outs, texts, consent, FLOW without query_3/et_validation_3/query_3_intro), rebuild test + live builds, test run; update notebooks (Queries 1–2, motor baseline = first-move mouse RT); update the next-steps doc; GitHub sync once the repo location is known.
